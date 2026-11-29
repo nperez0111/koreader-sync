@@ -11,6 +11,7 @@ RUN --mount=type=cache,target=/root/.bun/install/cache \
 
 COPY tsconfig.json ./
 COPY src/ ./src/
+COPY public/home.css public/sync-hero.svg ./public/
 
 # Reuse the target image's Bun binary without running it under emulation.
 ARG TARGETOS

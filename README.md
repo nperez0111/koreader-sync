@@ -1,6 +1,6 @@
 # KOReader Sync
 
-<img src="./src/sync-hero.svg" alt="Two e-readers syncing reading progress with one server" width="325">
+<img src="./public/sync-hero.svg" alt="Two e-readers syncing reading progress with one server" width="325">
 
 A self-hostable sync server for [KOReader](https://koreader.rocks/). Keeps reading progress in sync across all your devices.
 

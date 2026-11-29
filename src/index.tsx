@@ -9,8 +9,8 @@ import { requestId } from "hono/request-id";
 import type { RequestIdVariables } from "hono/request-id";
 import { secureHeaders } from "hono/secure-headers";
 import type { Context, Next } from "hono";
-import homeStyles from "./home.css" with { type: "text" };
-import syncHero from "./sync-hero.svg" with { type: "text" };
+import homeStyles from "../public/home.css" with { type: "text" };
+import syncHero from "../public/sync-hero.svg" with { type: "text" };
 
 // =============================================================================
 // Types
@@ -483,8 +483,8 @@ app.get("/", compress(), (c) => {
     "Sync KOReader reading progress across your devices with a self-hosted server. Connect KOReader to your server or run your own with Docker.";
   const canonical = homepageUrl(c);
   const serverOrigin = new URL(canonical).origin;
-  const previewImage = new URL("public/logo.jpg", canonical).href;
-  const previewAlt = "An e-reader with a circular sync symbol";
+  const previewImage = new URL("public/sync-hero.png", canonical).href;
+  const previewAlt = "Two e-readers syncing reading progress with one server";
 
   const page = (
     <html lang="en">
@@ -501,11 +501,11 @@ app.get("/", compress(), (c) => {
         <meta property="og:description" content={description} />
         <meta property="og:url" content={canonical} />
         <meta property="og:image" content={previewImage} />
-        <meta property="og:image:type" content="image/jpeg" />
-        <meta property="og:image:width" content="835" />
-        <meta property="og:image:height" content="835" />
+        <meta property="og:image:type" content="image/png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
         <meta property="og:image:alt" content={previewAlt} />
-        <meta name="twitter:card" content="summary" />
+        <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content={title} />
         <meta name="twitter:description" content={description} />
         <meta name="twitter:image" content={previewImage} />
