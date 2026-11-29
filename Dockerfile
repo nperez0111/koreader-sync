@@ -1,43 +1,47 @@
-# use the official Bun image
-# see all versions at https://hub.docker.com/r/oven/bun/tags
-FROM oven/bun:1-alpine AS base
-WORKDIR /usr/src/app
+# syntax=docker/dockerfile:1
+ARG BUN_VERSION=1.4.5
+FROM oven/bun:${BUN_VERSION}-alpine AS target-bun
 
-# install dependencies into temp directory
-# this will cache them and speed up future builds
-FROM base AS install
-RUN mkdir -p /temp/dev
-COPY package.json bun.lock /temp/dev/
-RUN cd /temp/dev && bun install --frozen-lockfile
+FROM --platform=$BUILDPLATFORM oven/bun:${BUN_VERSION}-alpine AS build
+WORKDIR /build
 
-# install with --production (exclude devDependencies)
-RUN mkdir -p /temp/prod
-COPY package.json bun.lock /temp/prod/
-RUN cd /temp/prod && bun install --frozen-lockfile --production
+COPY package.json bun.lock ./
+RUN --mount=type=cache,target=/root/.bun/install/cache \
+    bun install --frozen-lockfile --production
 
-# copy node_modules from temp directory
-# then copy all (non-ignored) project files into the image
-FROM base AS prerelease
-COPY --from=install /temp/dev/node_modules node_modules
-COPY . .
+COPY tsconfig.json ./
+COPY src/ ./src/
 
-# [optional] tests & build
-ENV NODE_ENV=production
-RUN bun run build
+# Reuse the target image's Bun binary without running it under emulation.
+ARG TARGETOS
+ARG TARGETARCH
+RUN --mount=from=target-bun,source=/usr/local/bin/bun,target=/target-bun \
+    case "$TARGETOS/$TARGETARCH" in \
+      linux/amd64) target=bun-linux-x64-musl ;; \
+      linux/arm64) target=bun-linux-arm64-musl ;; \
+      *) echo "Unsupported platform: $TARGETOS/$TARGETARCH" >&2; exit 1 ;; \
+    esac && \
+    bun build ./src/index.tsx --compile --target="$target" \
+      --compile-executable-path=/target-bun --format=esm --bytecode \
+      --define 'process.env.NODE_ENV="production"' \
+      --sourcemap=linked --outfile=/out/koreader-sync && \
+    mkdir /out/data
 
-# copy production dependencies and source code into final image
-FROM base AS release
+FROM scratch
 WORKDIR /app
-COPY --from=prerelease /usr/src/app/server.js .
-COPY --from=prerelease /usr/src/app/public/ ./public
+
+# The standalone musl executable still needs a few Alpine shared libraries.
+COPY --from=target-bun /lib/ld-musl-*.so.1 /lib/
+COPY --from=target-bun /usr/lib/libstdc++.so.6 /usr/lib/libgcc_s.so.1 /usr/lib/
+COPY --from=target-bun /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
+COPY --from=target-bun /bin/busybox /bin/busybox
+COPY --from=build /out/koreader-sync ./
+COPY --from=build --chown=1000:1000 /out/data ./data/
+COPY public/ ./public/
+
 ENV NODE_ENV=production
-
-RUN mkdir -p data && \
-  chown -R bun:bun /app && \
-  chmod 755 /app
-
-USER bun
+USER 1000:1000
 EXPOSE 3000/tcp
 HEALTHCHECK --interval=5m --timeout=3s \
-  CMD bun -e "fetch('http://localhost:3000/health').then(r => { if (!r.ok) process.exit(1) })"
-ENTRYPOINT [ "bun", "run", "server.js" ]
+  CMD ["/bin/busybox", "sh", "-c", "exec /bin/busybox wget -q -Y off -O /dev/null \"http://127.0.0.1:${PORT:-3000}/health\""]
+ENTRYPOINT ["/app/koreader-sync"]
