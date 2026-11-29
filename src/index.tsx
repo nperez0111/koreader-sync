@@ -1,12 +1,14 @@
 import { Database } from "bun:sqlite";
 import { Hono } from "hono";
 import { serveStatic } from "hono/bun";
+import { compress } from "hono/compress";
 import { HTTPException } from "hono/http-exception";
 import { requestId } from "hono/request-id";
 import type { RequestIdVariables } from "hono/request-id";
 import { secureHeaders } from "hono/secure-headers";
 import type { Context, Next } from "hono";
 import pino from "pino";
+import homeStyles from "./home.css" with { type: "text" };
 
 // =============================================================================
 // Types
@@ -669,25 +671,77 @@ app.get("/health", (c) => {
   return c.json({ status: "ok" });
 });
 
-app.get("/", (c) => {
-  return c.html(
-    <html>
+function homepageUrl(c: Context) {
+  const requestUrl = new URL(c.req.url);
+  const forwardedProto = c.req
+    .header("x-forwarded-proto")?.split(",").at(-1)?.trim();
+  const forwardedHost = c.req
+    .header("x-forwarded-host")?.split(",").at(-1)?.trim();
+  const protocol =
+    forwardedProto === "https" || forwardedProto === "http"
+      ? `${forwardedProto}:`
+      : requestUrl.protocol;
+  const host =
+    forwardedHost &&
+    /^(?:[a-z0-9.-]+|\[[a-f0-9:.]+\])(?::\d+)?$/i.test(forwardedHost)
+      ? forwardedHost
+      : requestUrl.host;
+
+  c.header("Vary", "X-Forwarded-Host, X-Forwarded-Proto", { append: true });
+  return (URL.parse(`${protocol}//${host}/`) ?? new URL("/", requestUrl)).href;
+}
+
+app.get("/robots.txt", (c) => {
+  const sitemapUrl = new URL("sitemap.xml", homepageUrl(c));
+  return c.text(`User-agent: *\nDisallow:\nSitemap: ${sitemapUrl.href}\n`);
+});
+
+app.get("/sitemap.xml", (c) => {
+  const location = Bun.escapeHTML(homepageUrl(c));
+  return c.body(
+    `<?xml version="1.0" encoding="UTF-8"?>\n` +
+      `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
+      `  <url><loc>${location}</loc></url>\n` +
+      `</urlset>\n`,
+    200,
+    { "Content-Type": "application/xml; charset=UTF-8" }
+  );
+});
+
+app.get("/", compress(), (c) => {
+  const repository = "https://github.com/nperez0111/koreader-sync";
+  const title = "KOReader Sync Server — Self-hosted Reading Progress Sync";
+  const description =
+    "Sync KOReader reading progress across your devices with a self-hosted server. Connect KOReader to your server or run your own with Docker.";
+  const canonical = homepageUrl(c);
+  const serverOrigin = new URL(canonical).origin;
+  const previewImage = new URL("public/logo.jpg", canonical).href;
+  const previewAlt = "An e-reader with a circular sync symbol";
+
+  const page = (
+    <html lang="en">
       <head>
         <meta charset="UTF-8" />
-        <meta
-          name="description"
-          content="A self-hostable sync server for KOReader. Keeps reading progress in sync across all your devices."
-        />
-        <meta property="og:title" content="KOReader Sync Server" />
-        <meta
-          property="og:description"
-          content="A self-hostable sync server for KOReader. Keeps reading progress in sync across all your devices."
-        />
-        <meta property="og:image" content="/public/logo.jpg" />
-        <meta property="og:type" content="website" />
-        <meta property="og:site_name" content="KOReader Sync Server" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
         <meta name="color-scheme" content="light dark" />
+        <title>{title}</title>
+        <meta name="description" content={description} />
+        <link rel="canonical" href={canonical} />
+        <meta property="og:type" content="website" />
+        <meta property="og:site_name" content="KOReader Sync Server" />
+        <meta property="og:title" content={title} />
+        <meta property="og:description" content={description} />
+        <meta property="og:url" content={canonical} />
+        <meta property="og:image" content={previewImage} />
+        <meta property="og:image:type" content="image/jpeg" />
+        <meta property="og:image:width" content="835" />
+        <meta property="og:image:height" content="835" />
+        <meta property="og:image:alt" content={previewAlt} />
+        <meta name="twitter:card" content="summary" />
+        <meta name="twitter:title" content={title} />
+        <meta name="twitter:description" content={description} />
+        <meta name="twitter:image" content={previewImage} />
+        <meta name="twitter:image:alt" content={previewAlt} />
         <link
           rel="apple-touch-icon"
           sizes="180x180"
@@ -705,222 +759,137 @@ app.get("/", (c) => {
           sizes="16x16"
           href="/public/favicon-16x16.png"
         />
+        <link
+          rel="icon"
+          type="image/svg+xml"
+          sizes="any"
+          href="/public/favicon.svg"
+        />
         <link rel="manifest" href="/public/site.webmanifest" />
-        <title>KOReader Sync Server</title>
-        <style>{`
-          :root {
-            --color-bg: #ffffff;
-            --color-text: #1f2937;
-            --color-text-muted: #4b5563;
-            --color-accent: #2563eb;
-            --color-accent-hover: #1d4ed8;
-            --color-surface: #f3f4f6;
-            --color-surface-alt: #f0f9ff;
-            --color-code-bg: #1e1e1e;
-            --color-code-text: #d4d4d4;
-            --color-border: rgba(0, 0, 0, 0.1);
-          }
-          @media (prefers-color-scheme: dark) {
-            :root {
-              --color-bg: #111827;
-              --color-text: #f3f4f6;
-              --color-text-muted: #9ca3af;
-              --color-accent: #60a5fa;
-              --color-accent-hover: #93bbfd;
-              --color-surface: #1f2937;
-              --color-surface-alt: #1e293b;
-              --color-code-bg: #0d1117;
-              --color-code-text: #e6edf3;
-              --color-border: rgba(255, 255, 255, 0.1);
-            }
-          }
-          body {
-            background-color: var(--color-bg);
-            color: var(--color-text);
-            margin: 0;
-          }
-          a { color: var(--color-accent); }
-          a:hover { color: var(--color-accent-hover); }
-          code {
-            background-color: var(--color-surface);
-            padding: 0.125rem 0.375rem;
-            border-radius: 0.25rem;
-            font-size: 0.9em;
-          }
-          h2 { color: var(--color-text); }
-        `}</style>
+        <style dangerouslySetInnerHTML={{ __html: homeStyles }} />
       </head>
       <body>
-        <div
-          style={{
-            fontFamily: "system-ui, -apple-system, sans-serif",
-            maxWidth: "800px",
-            margin: "0 auto",
-            padding: "2rem",
-            lineHeight: "1.6",
-          }}
-        >
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "2rem",
-              marginBottom: "2rem",
-              flexWrap: "wrap",
-            }}
-          >
-            <div style={{ flex: "1", minWidth: "300px" }}>
-              <h1
-                style={{
-                  color: "var(--color-accent)",
-                  margin: 0,
-                  fontSize: "2.5rem",
-                  lineHeight: "1.2",
-                }}
-              >
-                KOReader Sync Server
-              </h1>
-              <p
-                style={{
-                  fontSize: "1.125rem",
-                  marginTop: "1rem",
-                  color: "var(--color-text-muted)",
-                }}
-              >
-                A self-hostable sync server for KOReader. Keeps reading progress
-                in sync across all your devices.
-              </p>
-
-              <ul
-                style={{
-                  color: "var(--color-text-muted)",
-                  paddingLeft: "1.25rem",
-                  margin: "0.75rem 0",
-                  lineHeight: "1.8",
-                }}
-              >
-                <li>
-                  Less than 1,000 lines of TypeScript in a single file
-                </li>
-                <li>SQLite database — no external services needed</li>
-                <li>Runs on Docker — nothing else to install</li>
-              </ul>
-
-              <p
-                style={{
-                  marginBottom: "2rem",
-                  padding: "0.75rem",
-                  backgroundColor: "var(--color-surface-alt)",
-                  borderRadius: "0.5rem",
-                  display: "inline-block",
-                }}
-              >
-                <a
-                  href="https://github.com/nperez0111/koreader-sync"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  style={{
-                    color: "var(--color-accent)",
-                    textDecoration: "none",
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "0.5rem",
-                  }}
-                >
-                  View source on GitHub
-                </a>
-              </p>
-            </div>
-
-            <div
-              style={{
-                flex: "0 0 auto",
-                maxWidth: "250px",
-                width: "100%",
-              }}
-            >
-              <img
-                src="/public/logo.jpg"
-                alt="KOReader Sync Server"
-                style={{
-                  width: "100%",
-                  height: "auto",
-                  borderRadius: "8px",
-                  boxShadow:
-                    "0 4px 6px -1px var(--color-border), 0 2px 4px -2px var(--color-border)",
-                }}
+        <header class="site-header">
+          <a class="wordmark" href="/">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path
+                d="M12 5.5C9.5 3.8 6.4 3.6 3.5 4.6v13.7c2.9-1 6-.8 8.5.9 2.5-1.7 5.6-1.9 8.5-.9V4.6c-2.9-1-6-.8-8.5.9Zm0 0v13.7"
+                stroke="currentColor"
+                stroke-width="1.6"
+                stroke-linecap="round"
+                stroke-linejoin="round"
               />
+            </svg>
+            KOReader Sync
+          </a>
+          <a class="source-link" href={repository}>
+            GitHub <span aria-hidden="true">↗</span>
+          </a>
+        </header>
+
+        <main>
+          <section class="hero" aria-labelledby="hero-title">
+            <div>
+              <h1 id="hero-title">KOReader Sync Server</h1>
+              <p class="hero-description">
+                A self-hosted server that keeps your KOReader reading progress
+                in sync across devices.
+              </p>
             </div>
-          </div>
-
-          <h2>Connecting KOReader</h2>
-          <ol>
-            <li>
-              Open a document on your KOReader device and go to Settings →
-              Progress Sync → Custom sync server
-            </li>
-            <li>Enter this server's URL</li>
-            <li>
-              Select "Register / Login" to create an account
-            </li>
-            <li>
-              Test with "Push progress from this device now"
-            </li>
-            <li>
-              Enable automatic progress syncing if desired
-            </li>
-          </ol>
-
-          <h2>Self-Hosting</h2>
-          <p>
-            <strong>Requirements:</strong> Docker. That's it.
-          </p>
-
-          <h3 style={{ fontSize: "1.1rem" }}>Quick Start</h3>
-          <div
-            style={{
-              backgroundColor: "var(--color-code-bg)",
-              padding: "1rem",
-              borderRadius: "0.5rem",
-              overflow: "auto",
-              marginBottom: "1rem",
-            }}
-          >
-            <pre
-              style={{
-                color: "var(--color-code-text)",
-                margin: 0,
-                fontFamily: "monospace",
-              }}
+            <svg
+              class="hero-art"
+              viewBox="14 16 325 189"
+              width="325"
+              height="189"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.35"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
             >
-              {`docker run -d -p 3000:3000 -v koreader-data:/app/data ghcr.io/nperez0111/koreader-sync:latest`}
-            </pre>
-          </div>
-          <p>
-            The server is now running at <code>http://localhost:3000</code>.
-            The SQLite database is persisted in the{" "}
-            <code>koreader-data</code> volume.
-          </p>
+              <path
+                class="sync-paths"
+                d="M54 129v16l72 36 92-46M125 158v20l30 15 111-56"
+                stroke-dasharray="3 4"
+              />
+              <path d="M26 32l8-4 54 27v83l-8 4m0-83 8-4M96 53l8-4 58 29v90l-8 4m0-90 8-4" />
+              <g transform="matrix(1 .5 0 1 26 32)">
+                <rect width="54" height="83" rx="2" fill="var(--paper)" />
+                <rect class="figure-detail" x="5" y="6" width="44" height="65" rx="1" />
+                <path class="figure-detail" d="M12 19h18m-18 9h30m-30 6h30m-30 6h25m-25 6h18m-18 15h30" />
+                <path d="M12 61h18m-6 16h6" />
+              </g>
+              <g transform="matrix(1 .5 0 1 96 53)">
+                <rect width="58" height="90" rx="2" fill="var(--paper)" />
+                <rect class="figure-detail" x="5" y="6" width="48" height="72" rx="1" />
+                <path class="figure-detail" d="M12 19h20m-20 9h34m-34 6h34m-34 6h28m-28 6h20m-20 22h34" />
+                <path d="M12 68h20m-7 16h7" />
+              </g>
+              <path d="M197 102l65-32 65 32v30l-65 33-65-33z" fill="var(--paper)" />
+              <path d="M197 102l65 33 65-33m-65 33v30" />
+              <path class="figure-detail" d="M197 117l65 33 65-33m-76-29 11-5 11 5-11 5zM286 129l22-11m-22 26 22-11" />
+              <path class="sync-paths" d="M207 115l2 1m-2 14 2 1" stroke-width="2" />
+            </svg>
+          </section>
 
-          <h3 style={{ fontSize: "1.1rem" }}>Docker Compose</h3>
-          <p>For a more permanent setup:</p>
-          <div
-            style={{
-              backgroundColor: "var(--color-code-bg)",
-              padding: "1rem",
-              borderRadius: "0.5rem",
-              overflow: "auto",
-              marginBottom: "1rem",
-            }}
-          >
-            <pre
-              style={{
-                color: "var(--color-code-text)",
-                margin: 0,
-                fontFamily: "monospace",
-              }}
-            >
-              {`services:
+          <section class="guide" id="connect" aria-labelledby="connect-title">
+            <h2 id="connect-title">Connect KOReader</h2>
+            <ol class="steps" role="list">
+              <li>
+                <h3>Find Progress Sync</h3>
+                <p>
+                  Open a document in KOReader, then go to{" "}
+                  <strong>Settings → Progress Sync → Custom sync server</strong>.
+                </p>
+              </li>
+              <li>
+                <h3>Connect to this server</h3>
+                <p>Enter this server’s URL.</p>
+                <p><code>{serverOrigin}</code></p>
+                <p>
+                  Choose <strong>Register / Login</strong> to create an account
+                  or sign in.
+                </p>
+              </li>
+              <li>
+                <h3>Sync your place</h3>
+                <p>
+                  Try <strong>Push progress from this device now</strong>, then
+                  turn on automatic sync if you like.
+                </p>
+              </li>
+            </ol>
+          </section>
+
+          <section class="guide" id="self-host" aria-labelledby="self-host-title">
+            <h2 id="self-host-title">Self-host with Docker</h2>
+            <p class="section-description">
+              Docker is all you need. Progress is stored in SQLite, so there’s
+              no separate database to run.
+            </p>
+
+            <div class="setup-options">
+              <div>
+                <h3>Quick start</h3>
+                <p>Run the server with a single command.</p>
+                <pre class="docker-command">
+                  <code>docker run -d -p 3000:3000 -v koreader-data:/app/data ghcr.io/nperez0111/koreader-sync:latest</code>
+                </pre>
+                <p>
+                  Open <code>http://localhost:3000</code> on the host. Your
+                  database is saved in the <code>koreader-data</code> volume.
+                </p>
+              </div>
+              <div>
+                <h3>Docker Compose</h3>
+                <p>For a setup that restarts automatically.</p>
+                <pre
+                  tabindex={0}
+                  role="region"
+                  aria-label="Docker Compose configuration"
+                >
+                  <code>{`services:
   kosync:
     image: ghcr.io/nperez0111/koreader-sync:latest
     container_name: kosync
@@ -931,30 +900,30 @@ app.get("/", (c) => {
       - data:/app/data
 
 volumes:
-  data:`}
-            </pre>
-          </div>
-          <p>
-            Save as <code>docker-compose.yml</code> and run{" "}
-            <code>docker compose up -d</code>.
-          </p>
+  data:`}</code>
+                </pre>
+                <p>
+                  Save as <code>docker-compose.yml</code> and run{" "}
+                  <code>docker compose up -d</code>.
+                </p>
+              </div>
+            </div>
 
-          <p
-            style={{
-              marginTop: "2rem",
-              padding: "1rem",
-              backgroundColor: "var(--color-surface)",
-              borderRadius: "0.5rem",
-            }}
-          >
-            <strong>Note:</strong> Registration is open by default. Set{" "}
-            <code>DISABLE_USER_REGISTRATION=true</code> to block new
-            accounts after you've registered.
-          </p>
-        </div>
+            <aside class="registration-note" aria-labelledby="registration-title">
+              <h3 id="registration-title">Account registration</h3>
+              <p>
+                Registration is open by default. Once you’ve created your
+                account, set <code>DISABLE_USER_REGISTRATION=true</code> to
+                close registration.
+              </p>
+            </aside>
+          </section>
+        </main>
       </body>
     </html>
   );
+
+  return c.html(`<!doctype html>${page}`);
 });
 
 app.use(
@@ -967,7 +936,6 @@ app.use(
       svg: "image/svg+xml",
       jpg: "image/jpeg",
       mp4: "video/mp4",
-      woff2: "font/woff2",
     },
   })
 );

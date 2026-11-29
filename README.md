@@ -92,6 +92,7 @@ Built in:
 For production, you should also:
 
 - Put the server behind a reverse proxy with HTTPS (e.g., Caddy, Traefik, nginx)
+  - Set `X-Forwarded-Proto` and preserve the public `Host` (or set `X-Forwarded-Host`) so the sitemap and link previews use the public URL. Overwrite any forwarded values supplied by clients.
 - Use a strong, random `PASSWORD_SALT`
 - Back up the SQLite database regularly (located at `/app/data/koreader-sync.db`)
 
