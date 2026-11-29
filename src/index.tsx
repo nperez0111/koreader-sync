@@ -2,13 +2,15 @@ import { Database } from "bun:sqlite";
 import { Hono } from "hono";
 import { serveStatic } from "hono/bun";
 import { compress } from "hono/compress";
+import { raw } from "hono/html";
 import { HTTPException } from "hono/http-exception";
+import { logger } from "hono/logger";
 import { requestId } from "hono/request-id";
 import type { RequestIdVariables } from "hono/request-id";
 import { secureHeaders } from "hono/secure-headers";
 import type { Context, Next } from "hono";
-import pino from "pino";
 import homeStyles from "./home.css" with { type: "text" };
+import syncHero from "./sync-hero.svg" with { type: "text" };
 
 // =============================================================================
 // Types
@@ -85,48 +87,6 @@ const config: Config = {
     host: process.env.HOST || "0.0.0.0",
   },
 };
-
-// =============================================================================
-// Logger
-// =============================================================================
-
-const logger = pino({
-  level: process.env.LOG_LEVEL || "info",
-  transport:
-    process.env.NODE_ENV === "development"
-      ? {
-          target: "pino-pretty",
-          options: {
-            colorize: true,
-            translateTime: "SYS:standard",
-            ignore: "pid,hostname",
-          },
-        }
-      : undefined,
-  serializers: {
-    req: (req: any) => ({
-      method: req.method,
-      url: req.url,
-      headers: req.headers
-        ? {
-            "user-agent": req.headers["user-agent"],
-            "content-type": req.headers["content-type"],
-            authorization: req.headers["authorization"]
-              ? "[REDACTED]"
-              : undefined,
-          }
-        : undefined,
-    }),
-    res: (res: any) => ({
-      statusCode: res.statusCode,
-      headers: res.headers
-        ? {
-            "content-type": res.headers["content-type"],
-          }
-        : undefined,
-    }),
-  },
-});
 
 // =============================================================================
 // Database
@@ -223,73 +183,17 @@ function rateLimiter({ windowMs, max }: RateLimitOptions) {
 // Middleware
 // =============================================================================
 
-const loggingMiddleware = async (c: Context, next: Next) => {
-  const start = Date.now();
-  const { method, url } = c.req;
-  const requestId = c.get("requestId");
-
-  logger.info(
-    {
-      requestId,
-      req: {
-        method,
-        url,
-      },
-    },
-    "Incoming request"
-  );
-
-  try {
-    await next();
-
-    const duration = Date.now() - start;
-    const status = c.res.status;
-
-    logger.info(
-      {
-        requestId,
-        res: {
-          statusCode: status,
-        },
-        duration,
-      },
-      "Request completed"
-    );
-  } catch (error) {
-    const duration = Date.now() - start;
-    const requestId = c.get("requestId");
-
-    logger.error(
-      {
-        requestId,
-        err: error,
-        duration,
-      },
-      "Request failed"
-    );
-
-    throw error;
-  }
-};
-
 const errorHandler = (error: Error, c: Context) => {
   if (error instanceof HTTPException) {
     return error.getResponse();
   }
 
-  const requestId = c.get("requestId");
-
-  logger.error(
-    {
-      requestId,
-      err: error,
-      req: {
-        method: c.req.method,
-        url: c.req.url,
-      },
-    },
-    "Unhandled error"
-  );
+  console.error("Unhandled error", {
+    requestId: c.get("requestId"),
+    method: c.req.method,
+    path: c.req.path,
+    error,
+  });
 
   return c.json({ error: "Internal server error" }, 500);
 };
@@ -308,15 +212,8 @@ async function authMiddleware(
 ) {
   const username = c.req.header("x-auth-user");
   const password = c.req.header("x-auth-key");
-  const requestId = c.get("requestId");
-
-  logger.debug({ requestId, username }, "Authentication attempt");
 
   if (!username || !password) {
-    logger.warn(
-      { requestId, username },
-      "Authentication failed: missing credentials"
-    );
     throw new HTTPException(401, { message: "Authentication required" });
   }
 
@@ -326,17 +223,9 @@ async function authMiddleware(
 
   const saltedPassword = password + config.password.salt;
   if (!user || !(await Bun.password.verify(saltedPassword, user.password))) {
-    logger.warn(
-      { requestId, username },
-      "Authentication failed: invalid credentials"
-    );
     throw new HTTPException(401, { message: "Invalid credentials" });
   }
 
-  logger.info(
-    { requestId, userId: user.id, username },
-    "Authentication successful"
-  );
   c.set("userId", user.id);
   await next();
 }
@@ -376,7 +265,7 @@ app.use(
 app.use("*", requestId());
 
 // Add logging middleware
-app.use("*", loggingMiddleware);
+app.use("*", logger());
 
 // Add error handler
 app.onError(errorHandler);
@@ -387,8 +276,6 @@ app.use("/users/*", authRateLimit);
 
 // Register endpoint
 app.post("/users/create", async (c) => {
-  const requestId = c.get("requestId");
-
   let body: RegisterRequest;
   try {
     body = await c.req.json<RegisterRequest>();
@@ -397,22 +284,12 @@ app.post("/users/create", async (c) => {
   }
 
   if (config.auth.disableUserRegistration) {
-    logger.warn({ requestId }, "Registration disabled by configuration");
     throw new HTTPException(403, {
       message: "User registration is disabled",
     });
   }
 
-  logger.info(
-    { requestId, username: body.username },
-    "User registration attempt"
-  );
-
   if (!body.username || !body.password) {
-    logger.warn(
-      { requestId, username: body.username },
-      "Registration failed: missing credentials"
-    );
     throw new HTTPException(400, {
       message: "Username and password are required",
     });
@@ -432,36 +309,21 @@ app.post("/users/create", async (c) => {
       hashedPassword
     );
 
-    logger.info(
-      { requestId, username: body.username },
-      "User registered successfully"
-    );
     return c.json({ username: body.username }, 201);
   } catch (error) {
-    logger.warn(
-      {
-        requestId,
-        username: body.username,
-        error: error instanceof Error ? error.message : String(error),
-      },
-      "Registration failed: username already exists"
-    );
+    console.warn("Registration failed", { requestId: c.get("requestId"), error });
     return c.json({ error: "Username already exists" }, 409);
   }
 });
 
 // Auth endpoint
 app.get("/users/auth", authMiddleware, (c) => {
-  const userId = c.get("userId");
-  const requestId = c.get("requestId");
-  logger.info({ requestId, userId }, "User authentication successful");
   return c.json({ authorized: "OK" });
 });
 
 // Update progress endpoint
 app.put("/syncs/progress", authMiddleware, async (c) => {
   const userId = c.get("userId");
-  const requestId = c.get("requestId");
 
   let body: ProgressUpdateRequest;
   try {
@@ -472,19 +334,6 @@ app.put("/syncs/progress", authMiddleware, async (c) => {
 
   const { document, progress, percentage, device, device_id, metadata } = body;
 
-  logger.info(
-    {
-      requestId,
-      userId,
-      document,
-      percentage,
-      device,
-      device_id,
-      metadata,
-    },
-    "Progress update received"
-  );
-
   if (
     !document ||
     !progress ||
@@ -492,10 +341,6 @@ app.put("/syncs/progress", authMiddleware, async (c) => {
     !device ||
     !device_id
   ) {
-    logger.warn(
-      { requestId, userId, body },
-      "Progress update failed: missing required fields"
-    );
     throw new HTTPException(400, { message: "Missing required fields" });
   }
 
@@ -504,9 +349,8 @@ app.put("/syncs/progress", authMiddleware, async (c) => {
   const title = metadata?.title ?? null;
   const authors = metadata?.authors ?? null;
 
-  try {
-    db.prepare(
-      `
+  db.prepare(
+    `
       INSERT INTO progress (
         user_id,
         document,
@@ -530,144 +374,68 @@ app.put("/syncs/progress", authMiddleware, async (c) => {
         authors = COALESCE(excluded.authors, progress.authors),
         timestamp = excluded.timestamp
     `
-    ).run(
-      userId as number,
-      document,
-      progress,
-      percentage,
-      device,
-      device_id,
-      filename,
-      title,
-      authors,
-      timestamp
-    );
+  ).run(
+    userId as number,
+    document,
+    progress,
+    percentage,
+    device,
+    device_id,
+    filename,
+    title,
+    authors,
+    timestamp
+  );
 
-    logger.info(
-      {
-        requestId,
-        userId,
-        document,
-        percentage,
-        device,
-        device_id,
-        metadata,
-      },
-      "Progress updated successfully"
-    );
-
-    return c.json({ status: "success" }, 200);
-  } catch (error) {
-    logger.error(
-      {
-        requestId,
-        userId,
-        document,
-        error: error instanceof Error ? error.message : String(error),
-      },
-      "Failed to update progress"
-    );
-    throw error;
-  }
+  return c.json({ status: "success" }, 200);
 });
 
 // Get progress endpoint
 app.get("/syncs/progress/:document", authMiddleware, (c) => {
   const userId = c.get("userId");
-  const requestId = c.get("requestId");
   const document = c.req.param("document");
 
-  logger.info({ requestId, userId, document }, "Progress retrieval requested");
+  const progress = db
+    .prepare(
+      `
+        SELECT progress, percentage, device, device_id, timestamp
+        FROM progress
+        WHERE user_id = ? AND document = ?
+        ORDER BY timestamp DESC
+        LIMIT 1
+      `
+    )
+    .get(userId as number, document) as Pick<
+    Progress,
+    "progress" | "percentage" | "device" | "device_id" | "timestamp"
+  > | null;
 
-  try {
-    const progress = db
-      .prepare(
-        `
-      SELECT progress, percentage, device, device_id, timestamp
-      FROM progress
-      WHERE user_id = ? AND document = ?
-      ORDER BY timestamp DESC
-      LIMIT 1
-    `
-      )
-      .get(userId as number, document) as Pick<
-      Progress,
-      "progress" | "percentage" | "device" | "device_id" | "timestamp"
-    > | null;
-
-    if (!progress) {
-      logger.info({ requestId, userId, document }, "Progress not found");
-      return c.json({ status: "not found" }, 404);
-    }
-
-    logger.info(
-      {
-        requestId,
-        userId,
-        document,
-        percentage: progress.percentage,
-        device: progress.device,
-      },
-      "Progress retrieved successfully"
-    );
-
-    return c.json({ document, ...progress });
-  } catch (error) {
-    logger.error(
-      {
-        requestId,
-        userId,
-        document,
-        error: error instanceof Error ? error.message : String(error),
-      },
-      "Failed to retrieve progress"
-    );
-    throw error;
+  if (!progress) {
+    return c.json({ status: "not found" }, 404);
   }
+
+  return c.json({ document, ...progress });
 });
 
 // List all synced documents with metadata for the authenticated user
 app.get("/syncs/documents", authMiddleware, (c) => {
   const userId = c.get("userId");
-  const requestId = c.get("requestId");
+  const documents = db
+    .prepare(
+      `
+        SELECT document, progress, percentage, device, device_id,
+               filename, title, authors, timestamp
+        FROM progress
+        WHERE user_id = ?
+        ORDER BY timestamp DESC
+      `
+    )
+    .all(userId as number);
 
-  logger.info({ requestId, userId }, "Documents list requested");
-
-  try {
-    const documents = db
-      .prepare(
-        `
-      SELECT document, progress, percentage, device, device_id,
-             filename, title, authors, timestamp
-      FROM progress
-      WHERE user_id = ?
-      ORDER BY timestamp DESC
-    `
-      )
-      .all(userId as number);
-
-    logger.info(
-      { requestId, userId, count: documents.length },
-      "Documents list retrieved"
-    );
-
-    return c.json({ documents });
-  } catch (error) {
-    logger.error(
-      {
-        requestId,
-        userId,
-        error: error instanceof Error ? error.message : String(error),
-      },
-      "Failed to list documents"
-    );
-    throw error;
-  }
+  return c.json({ documents });
 });
 
 app.get("/health", (c) => {
-  const requestId = c.get("requestId");
-  logger.debug({ requestId }, "Health check requested");
   return c.json({ status: "ok" });
 });
 
@@ -796,41 +564,7 @@ app.get("/", compress(), (c) => {
                 in sync across devices.
               </p>
             </div>
-            <svg
-              class="hero-art"
-              viewBox="14 16 325 189"
-              width="325"
-              height="189"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.35"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
-            >
-              <path
-                class="sync-paths"
-                d="M54 129v16l72 36 92-46M125 158v20l30 15 111-56"
-                stroke-dasharray="3 4"
-              />
-              <path d="M26 32l8-4 54 27v83l-8 4m0-83 8-4M96 53l8-4 58 29v90l-8 4m0-90 8-4" />
-              <g transform="matrix(1 .5 0 1 26 32)">
-                <rect width="54" height="83" rx="2" fill="var(--paper)" />
-                <rect class="figure-detail" x="5" y="6" width="44" height="65" rx="1" />
-                <path class="figure-detail" d="M12 19h18m-18 9h30m-30 6h30m-30 6h25m-25 6h18m-18 15h30" />
-                <path d="M12 61h18m-6 16h6" />
-              </g>
-              <g transform="matrix(1 .5 0 1 96 53)">
-                <rect width="58" height="90" rx="2" fill="var(--paper)" />
-                <rect class="figure-detail" x="5" y="6" width="48" height="72" rx="1" />
-                <path class="figure-detail" d="M12 19h20m-20 9h34m-34 6h34m-34 6h28m-28 6h20m-20 22h34" />
-                <path d="M12 68h20m-7 16h7" />
-              </g>
-              <path d="M197 102l65-32 65 32v30l-65 33-65-33z" fill="var(--paper)" />
-              <path d="M197 102l65 33 65-33m-65 33v30" />
-              <path class="figure-detail" d="M197 117l65 33 65-33m-76-29 11-5 11 5-11 5zM286 129l22-11m-22 26 22-11" />
-              <path class="sync-paths" d="M207 115l2 1m-2 14 2 1" stroke-width="2" />
-            </svg>
+            {raw(syncHero)}
           </section>
 
           <section class="guide" id="connect" aria-labelledby="connect-title">
@@ -941,6 +675,6 @@ app.use(
 );
 
 // Log startup
-logger.info("KOReader Sync Server starting up");
+console.info("KOReader Sync Server starting up");
 
 export default app;

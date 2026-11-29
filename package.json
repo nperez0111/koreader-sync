@@ -9,9 +9,7 @@
     "release": "bumpp && gh release create v$(bun -e \"const p = require('./package.json'); process.stdout.write(p.version)\") --generate-notes"
   },
   "dependencies": {
-    "hono": "4.13.23",
-    "pino": "10.4.0",
-    "pino-pretty": "13.2.0"
+    "hono": "4.13.23"
   },
   "devDependencies": {
     "@types/bun": "1.4.5",

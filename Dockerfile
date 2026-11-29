@@ -23,7 +23,6 @@ RUN --mount=from=target-bun,source=/usr/local/bin/bun,target=/target-bun \
     esac && \
     bun build ./src/index.tsx --compile --target="$target" \
       --compile-executable-path=/target-bun --format=esm --bytecode \
-      --define 'process.env.NODE_ENV="production"' \
       --sourcemap=linked --outfile=/out/koreader-sync && \
     mkdir /out/data
 

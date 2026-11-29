@@ -1,0 +1,62 @@
+<svg
+  xmlns="http://www.w3.org/2000/svg"
+  class="hero-art"
+  viewBox="14 16 325 189"
+  width="325"
+  height="189"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.35"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+  aria-hidden="true"
+>
+  <style>
+    .hero-art {
+      color: #485364;
+      --device-fill: #f5f5f5;
+      --detail-ink: #787f8a;
+      --sync-ink: #965d49;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      .hero-art {
+        color: #a0a9ba;
+        --device-fill: #101112;
+        --detail-ink: #676f7d;
+        --sync-ink: #bd8c7b;
+      }
+    }
+
+    .hero-art .figure-detail {
+      stroke: var(--detail-ink);
+      stroke-width: 1;
+    }
+
+    .hero-art .sync-paths {
+      stroke: var(--sync-ink);
+    }
+  </style>
+  <path
+    class="sync-paths"
+    d="M54 129v16l72 36 92-46M125 158v20l30 15 111-56"
+    stroke-dasharray="3 4"
+  />
+  <path d="M26 32l8-4 54 27v83l-8 4m0-83 8-4M96 53l8-4 58 29v90l-8 4m0-90 8-4" />
+  <g transform="matrix(1 .5 0 1 26 32)">
+    <rect width="54" height="83" rx="2" fill="var(--device-fill)" />
+    <rect class="figure-detail" x="5" y="6" width="44" height="65" rx="1" />
+    <path class="figure-detail" d="M12 19h18m-18 9h30m-30 6h30m-30 6h25m-25 6h18m-18 15h30" />
+    <path d="M12 61h18m-6 16h6" />
+  </g>
+  <g transform="matrix(1 .5 0 1 96 53)">
+    <rect width="58" height="90" rx="2" fill="var(--device-fill)" />
+    <rect class="figure-detail" x="5" y="6" width="48" height="72" rx="1" />
+    <path class="figure-detail" d="M12 19h20m-20 9h34m-34 6h34m-34 6h28m-28 6h20m-20 22h34" />
+    <path d="M12 68h20m-7 16h7" />
+  </g>
+  <path d="M197 102l65-32 65 32v30l-65 33-65-33z" fill="var(--device-fill)" />
+  <path d="M197 102l65 33 65-33m-65 33v30" />
+  <path class="figure-detail" d="M197 117l65 33 65-33m-76-29 11-5 11 5-11 5zM286 129l22-11m-22 26 22-11" />
+  <path class="sync-paths" d="M207 115l2 1m-2 14 2 1" stroke-width="2" />
+</svg>

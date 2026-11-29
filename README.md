@@ -1,8 +1,6 @@
 # KOReader Sync
 
-<div style="display: flex; align-items: flex-start; gap: 2rem;">
-  <img src="./public/logo.jpg" alt="KOReader Sync Server" width="150">
-</div>
+<img src="./src/sync-hero.svg" alt="Two e-readers syncing reading progress with one server" width="325">
 
 A self-hostable sync server for [KOReader](https://koreader.rocks/). Keeps reading progress in sync across all your devices.
 
@@ -65,8 +63,7 @@ All configuration is through environment variables. None are required — defaul
 | `HOST` | `0.0.0.0` | Bind address |
 | `PASSWORD_SALT` | `"default_salt_change_in_production"` | Salt for bcrypt password hashing. Change this in production. |
 | `DISABLE_USER_REGISTRATION` | `false` | Set to `true` to block new user registration |
-| `LOG_LEVEL` | `info` | Minimum log level: `debug`, `info`, `warn`, `error` |
-| `NODE_ENV` | — | Set to `development` for pretty-printed logs, otherwise JSON |
+| `NO_COLOR` | — | Set to `1` to disable colors in request logs |
 
 Pass them to Docker with `-e` flags or in your `docker-compose.yml`:
 

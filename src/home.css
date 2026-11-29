@@ -5,9 +5,6 @@
   --ink: #171717;
   --muted: #555;
   --line: #c6c6c6;
-  --illustration-ink: #485364;
-  --illustration-detail: #787f8a;
-  --sync-ink: #965d49;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -17,9 +14,6 @@
     --ink: #eee;
     --muted: #bababa;
     --line: #383a3d;
-    --illustration-ink: #a0a9ba;
-    --illustration-detail: #676f7d;
-    --sync-ink: #bd8c7b;
   }
 }
 
@@ -103,16 +97,6 @@ a {
   width: 100%;
   max-width: 23.5rem;
   height: auto;
-  color: var(--illustration-ink);
-}
-
-.figure-detail {
-  stroke: var(--illustration-detail);
-  stroke-width: 1;
-}
-
-.sync-paths {
-  stroke: var(--sync-ink);
 }
 
 .hero h1 {
