@@ -1,6 +1,7 @@
 services:
   koreader-sync:
     build: .
+    init: true
     ports:
       - "3000:3000"
     volumes:
