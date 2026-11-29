@@ -55,6 +55,11 @@ jobs:
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         env:
           DOCKER_METADATA_ANNOTATIONS_LEVELS: index,manifest
+          OCI_METADATA: |
+            org.opencontainers.image.title=KOReader Sync Server
+            org.opencontainers.image.description=Self-hosted server that syncs KOReader reading progress across devices.
+            org.opencontainers.image.documentation=${{ github.server_url }}/${{ github.repository }}#readme
+            org.opencontainers.image.licenses=MIT
         with:
           images: ghcr.io/${{ env.IMAGE_NAME }}
           tags: |
@@ -63,11 +68,8 @@ jobs:
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=sha,format=long
-          labels: |
-            org.opencontainers.image.title=KOReader Sync Server
-            org.opencontainers.image.description=Self-hosted server that syncs KOReader reading progress across devices.
-            org.opencontainers.image.documentation=${{ github.server_url }}/${{ github.repository }}#readme
-            org.opencontainers.image.licenses=MIT
+          labels: ${{ env.OCI_METADATA }}
+          annotations: ${{ env.OCI_METADATA }}
 
       # Build and push Docker image with Buildx (don't push on PR)
       # https://github.com/docker/build-push-action
