@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { Hono } from "hono";
-import { serveStatic } from "hono/bun";
+import { getConnInfo, serveStatic } from "hono/bun";
 import { compress } from "hono/compress";
 import { raw } from "hono/html";
 import { HTTPException } from "hono/http-exception";
@@ -148,21 +148,32 @@ interface RateLimitOptions {
   max: number;
 }
 
+function clientAddress(c: Context): string {
+  // The homepage trusts X-Forwarded-* so a reverse proxy can publish the
+  // public URL. Auth limiting must not: the Docker quick start has no proxy,
+  // and a client can put any address in those headers.
+  try {
+    const address = getConnInfo(c).remote.address;
+    if (address) return address;
+  } catch {
+    // app.request() and some test runners have no socket.
+  }
+  return "unknown";
+}
+
 function rateLimiter({ windowMs, max }: RateLimitOptions) {
   const hits = new Map<string, { count: number; resetAt: number }>();
 
-  setInterval(() => {
+  const timer = setInterval(() => {
     const now = Date.now();
     for (const [key, entry] of hits) {
       if (now >= entry.resetAt) hits.delete(key);
     }
   }, windowMs);
+  timer.unref();
 
   return async (c: Context, next: Next) => {
-    const key =
-      c.req.header("x-forwarded-for")?.split(",")[0]?.trim() ??
-      c.req.header("x-real-ip") ??
-      "unknown";
+    const key = clientAddress(c);
     const now = Date.now();
     const entry = hits.get(key);
 
@@ -270,9 +281,12 @@ app.use("*", logger());
 // Add error handler
 app.onError(errorHandler);
 
-// Rate limit auth-related endpoints
+// Rate limit every route that checks the password. /users/* covers register
+// and /users/auth. /syncs/* uses the same check and was previously unlimited.
 const authRateLimit = rateLimiter({ windowMs: 60_000, max: 10 });
+const syncRateLimit = rateLimiter({ windowMs: 60_000, max: 10 });
 app.use("/users/*", authRateLimit);
+app.use("/syncs/*", syncRateLimit);
 
 // Register endpoint
 app.post("/users/create", async (c) => {
