@@ -82,14 +82,14 @@ services:
 Built in:
 
 - Passwords are hashed with bcrypt (with configurable salt)
-- Rate limiting on auth endpoints (10 requests/min per IP)
+- Rate limiting on register, login, and sync (10 requests/min). A direct connection is counted by its socket address. A connection from a loopback or private proxy is counted by the last `X-Forwarded-For` hop, or by `X-Real-IP` when that header is absent.
 - Input validation on all endpoints (required fields, length limits)
 - Parameterized SQL queries (no injection risk)
 
 For production, you should also:
 
 - Put the server behind a reverse proxy with HTTPS (e.g., Caddy, Traefik, nginx)
-  - Set `X-Forwarded-Proto` and preserve the public `Host` (or set `X-Forwarded-Host`) so the sitemap and link previews use the public URL. Overwrite any forwarded values supplied by clients.
+  - Set `X-Forwarded-Proto` and preserve the public `Host` (or set `X-Forwarded-Host`) so the sitemap and link previews use the public URL. Append the visitor you saw to `X-Forwarded-For` (or set `X-Real-IP` if you do not send `X-Forwarded-For`). Overwrite any forwarded values supplied by clients.
 - Use a strong, random `PASSWORD_SALT`
 - Back up the SQLite database regularly (located at `/app/data/koreader-sync.db`)
 

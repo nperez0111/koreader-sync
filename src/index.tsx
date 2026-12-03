@@ -148,17 +148,79 @@ interface RateLimitOptions {
   max: number;
 }
 
+function canonicalIp(value: string): string | null {
+  let text = value.trim().toLowerCase();
+  if (text.startsWith("[") && text.endsWith("]")) text = text.slice(1, -1);
+  const zone = text.indexOf("%");
+  if (zone !== -1) text = text.slice(0, zone);
+  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(text);
+  if (mapped) text = mapped[1];
+  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(text)) {
+    const parts = text.split(".").map(Number);
+    if (parts.some((part) => part > 255)) return null;
+    return parts.join(".");
+  }
+  if (!text.includes(":") || text.split("::").length > 2) return null;
+  const groups = text.split(":");
+  if (!groups.every((group) => group === "" || /^[0-9a-f]{1,4}$/.test(group))) {
+    return null;
+  }
+  return text;
+}
+
+function isTrustedProxy(ip: string): boolean {
+  if (ip.includes(":")) {
+    return (
+      ip === "::1" ||
+      ip.startsWith("fe8") ||
+      ip.startsWith("fe9") ||
+      ip.startsWith("fea") ||
+      ip.startsWith("feb") ||
+      ip.startsWith("fc") ||
+      ip.startsWith("fd")
+    );
+  }
+  const [a, b] = ip.split(".").map(Number);
+  return (
+    a === 10 ||
+    a === 127 ||
+    (a === 192 && b === 168) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 169 && b === 254)
+  );
+}
+
+function forwardedClient(c: Context): string | null {
+  // One proxy hop appends the visitor it actually saw. A client-supplied
+  // earlier hop is ignored. X-Real-IP is used only when that header is absent,
+  // because a proxy that does not overwrite it would still be spoofable.
+  const forwarded = c.req.header("x-forwarded-for");
+  if (forwarded) {
+    const last = forwarded
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean)
+      .at(-1);
+    return last ? canonicalIp(last) : null;
+  }
+  const real = c.req.header("x-real-ip")?.trim();
+  return real ? canonicalIp(real) : null;
+}
+
 function clientAddress(c: Context): string {
-  // The homepage trusts X-Forwarded-* so a reverse proxy can publish the
-  // public URL. Auth limiting must not: the Docker quick start has no proxy,
-  // and a client can put any address in those headers.
+  // Docker quick start has no proxy, so a public client must not choose its
+  // own key. A loopback or private peer is the reverse proxy in front.
+  let peer = "";
   try {
-    const address = getConnInfo(c).remote.address;
-    if (address) return address;
+    peer = getConnInfo(c).remote.address ?? "";
   } catch {
     // app.request() and some test runners have no socket.
   }
-  return "unknown";
+  const peerIp = peer ? canonicalIp(peer) : null;
+  if (peerIp && isTrustedProxy(peerIp)) {
+    return forwardedClient(c) ?? peerIp;
+  }
+  return peerIp ?? (peer || "unknown");
 }
 
 function rateLimiter({ windowMs, max }: RateLimitOptions) {
