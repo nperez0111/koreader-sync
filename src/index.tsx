@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { Hono } from "hono";
-import { serveStatic } from "hono/bun";
+import { getConnInfo, serveStatic } from "hono/bun";
 import { compress } from "hono/compress";
 import { raw } from "hono/html";
 import { HTTPException } from "hono/http-exception";
@@ -148,21 +148,94 @@ interface RateLimitOptions {
   max: number;
 }
 
+function canonicalIp(value: string): string | null {
+  let text = value.trim().toLowerCase();
+  if (text.startsWith("[") && text.endsWith("]")) text = text.slice(1, -1);
+  const zone = text.indexOf("%");
+  if (zone !== -1) text = text.slice(0, zone);
+  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(text);
+  if (mapped) text = mapped[1];
+  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(text)) {
+    const parts = text.split(".").map(Number);
+    if (parts.some((part) => part > 255)) return null;
+    return parts.join(".");
+  }
+  if (!text.includes(":") || text.split("::").length > 2) return null;
+  const groups = text.split(":");
+  if (!groups.every((group) => group === "" || /^[0-9a-f]{1,4}$/.test(group))) {
+    return null;
+  }
+  return text;
+}
+
+function isTrustedProxy(ip: string): boolean {
+  if (ip.includes(":")) {
+    return (
+      ip === "::1" ||
+      ip.startsWith("fe8") ||
+      ip.startsWith("fe9") ||
+      ip.startsWith("fea") ||
+      ip.startsWith("feb") ||
+      ip.startsWith("fc") ||
+      ip.startsWith("fd")
+    );
+  }
+  const [a, b] = ip.split(".").map(Number);
+  return (
+    a === 10 ||
+    a === 127 ||
+    (a === 192 && b === 168) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 169 && b === 254)
+  );
+}
+
+function forwardedClient(c: Context): string | null {
+  // One proxy hop appends the visitor it actually saw. A client-supplied
+  // earlier hop is ignored. X-Real-IP is used only when that header is absent,
+  // because a proxy that does not overwrite it would still be spoofable.
+  const forwarded = c.req.header("x-forwarded-for");
+  if (forwarded) {
+    const last = forwarded
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean)
+      .at(-1);
+    return last ? canonicalIp(last) : null;
+  }
+  const real = c.req.header("x-real-ip")?.trim();
+  return real ? canonicalIp(real) : null;
+}
+
+function clientAddress(c: Context): string {
+  // Docker quick start has no proxy, so a public client must not choose its
+  // own key. A loopback or private peer is the reverse proxy in front.
+  let peer = "";
+  try {
+    peer = getConnInfo(c).remote.address ?? "";
+  } catch {
+    // app.request() and some test runners have no socket.
+  }
+  const peerIp = peer ? canonicalIp(peer) : null;
+  if (peerIp && isTrustedProxy(peerIp)) {
+    return forwardedClient(c) ?? peerIp;
+  }
+  return peerIp ?? (peer || "unknown");
+}
+
 function rateLimiter({ windowMs, max }: RateLimitOptions) {
   const hits = new Map<string, { count: number; resetAt: number }>();
 
-  setInterval(() => {
+  const timer = setInterval(() => {
     const now = Date.now();
     for (const [key, entry] of hits) {
       if (now >= entry.resetAt) hits.delete(key);
     }
   }, windowMs);
+  timer.unref();
 
   return async (c: Context, next: Next) => {
-    const key =
-      c.req.header("x-forwarded-for")?.split(",")[0]?.trim() ??
-      c.req.header("x-real-ip") ??
-      "unknown";
+    const key = clientAddress(c);
     const now = Date.now();
     const entry = hits.get(key);
 
@@ -270,9 +343,12 @@ app.use("*", logger());
 // Add error handler
 app.onError(errorHandler);
 
-// Rate limit auth-related endpoints
+// Rate limit every route that checks the password. /users/* covers register
+// and /users/auth. /syncs/* uses the same check and was previously unlimited.
 const authRateLimit = rateLimiter({ windowMs: 60_000, max: 10 });
+const syncRateLimit = rateLimiter({ windowMs: 60_000, max: 10 });
 app.use("/users/*", authRateLimit);
+app.use("/syncs/*", syncRateLimit);
 
 // Register endpoint
 app.post("/users/create", async (c) => {
