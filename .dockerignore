@@ -1,8 +1,7 @@
 **
 !Dockerfile
-!package.json
-!bun.lock
 !tsconfig.json
+!server.ts
 !src/
 !src/**
 !public/

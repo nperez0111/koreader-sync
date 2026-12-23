@@ -8,7 +8,8 @@ A self-hostable sync server for [KOReader](https://koreader.rocks/). Keeps readi
 [![License: MIT](https://img.shields.io/github/license/nperez0111/koreader-sync)](LICENSE)
 [![GitHub release](https://img.shields.io/github/v/release/nperez0111/koreader-sync)](https://github.com/nperez0111/koreader-sync/releases)
 
-- Less than 1,000 lines of TypeScript in a single file (`src/index.tsx`)
+- Less than 1,000 lines of TypeScript, with the application logic in [`src/index.ts`](src/index.ts)
+- Runs on Bun with no production dependencies
 - SQLite database — no external services needed
 - Runs on Docker — nothing else to install
 
@@ -61,9 +62,8 @@ All configuration is through environment variables. None are required — defaul
 |----------|---------|-------------|
 | `PORT` | `3000` | Server port |
 | `HOST` | `0.0.0.0` | Bind address |
-| `PASSWORD_SALT` | `"default_salt_change_in_production"` | Salt for bcrypt password hashing. Change this in production. |
+| `PASSWORD_SALT` | `"default_salt_change_in_production"` | Secret added to passwords before hashing. Set before creating accounts. |
 | `DISABLE_USER_REGISTRATION` | `false` | Set to `true` to block new user registration |
-| `NO_COLOR` | — | Set to `1` to disable colors in request logs |
 
 Pass them to Docker with `-e` flags or in your `docker-compose.yml`:
 
@@ -81,15 +81,18 @@ services:
 
 Built in:
 
-- Passwords are hashed with bcrypt (with configurable salt)
+- Passwords are hashed with `Bun.password` (with configurable salt)
 - Rate limiting on auth endpoints (10 requests/min per IP)
+- Request bodies limited to 1 MiB
 - Input validation on all endpoints (required fields, length limits)
 - Parameterized SQL queries (no injection risk)
 
 For production, you should also:
 
 - Put the server behind a reverse proxy with HTTPS (e.g., Caddy, Traefik, nginx)
-  - Set `X-Forwarded-Proto` and preserve the public `Host` (or set `X-Forwarded-Host`) so the sitemap and link previews use the public URL. Overwrite any forwarded values supplied by clients.
+  - Enable response compression at the proxy if desired.
+  - Overwrite `X-Forwarded-For` and `X-Real-IP` with the client IP for rate limiting.
+  - Set `X-Forwarded-Proto` and preserve the public `Host` (or set `X-Forwarded-Host`) so `robots.txt` and the sitemap use the public URL. Overwrite any forwarded values supplied by clients.
 - Use a strong, random `PASSWORD_SALT`
 - Back up the SQLite database regularly (located at `/app/data/koreader-sync.db`)
 
@@ -173,8 +176,11 @@ Returns all synced documents for the authenticated user, ordered by most recentl
 
 ## Local Development
 
+Use Bun 1.5. The server creates `data/koreader-sync.db` on first launch.
+
 ```bash
 bun install
+bun test
 bun run dev
 ```
 

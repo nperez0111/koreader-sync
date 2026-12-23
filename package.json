@@ -2,17 +2,15 @@
   "name": "koreader-sync",
   "license": "MIT",
   "type": "module",
+  "packageManager": "bun@1.5.0",
   "version": "0.3.2",
   "scripts": {
-    "dev": "bun run --hot src/index.tsx",
-    "build": "bun build ./src/index.tsx --target=bun --outfile server.js",
+    "dev": "bun run --hot server.ts",
+    "build": "bun build ./server.ts --target=bun --outfile server.js",
     "release": "bumpp && gh release create v$(bun -e \"const p = require('./package.json'); process.stdout.write(p.version)\") --generate-notes"
   },
-  "dependencies": {
-    "hono": "4.13.23"
-  },
   "devDependencies": {
-    "@types/bun": "1.4.5",
+    "@types/bun": "1.5.0",
     "bumpp": "12.3.0"
   }
 }
