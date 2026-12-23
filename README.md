@@ -66,6 +66,7 @@ All configuration is through environment variables. None are required — defaul
 | `HOST` | `0.0.0.0` | Bind address |
 | `PASSWORD_SALT` | `"default_salt_change_in_production"` | Secret added to passwords before hashing. Set before creating accounts. |
 | `DISABLE_USER_REGISTRATION` | `false` | Set to `true` to block new user registration |
+| `TRUSTED_PROXIES` | Empty | Comma-separated exact proxy IP addresses for rate limiting, e.g. `127.0.0.1,172.18.0.2` |
 
 Pass them to Docker with `-e` flags or in your `docker-compose.yml`:
 
@@ -84,7 +85,8 @@ services:
 Built in:
 
 - Passwords are hashed with `Bun.password` (with configurable salt)
-- Rate limiting on auth endpoints (10 requests/min per IP)
+- Registration allows 10 requests per minute per IP, independently of login and sync.
+- Login and sync share a limit of 10 failed authentications per minute per IP. Successful checks free their slot. When all slots are in use or the failure limit is reached, further checks return `429` until a slot opens or the window resets.
 - Request bodies limited to 1 MiB
 - Input validation on all endpoints (required fields, length limits)
 - Parameterized SQL queries (no injection risk)
@@ -93,7 +95,8 @@ For production, you should also:
 
 - Put the server behind a reverse proxy with HTTPS (e.g., Caddy, Traefik, nginx)
   - Enable response compression at the proxy if desired.
-  - Overwrite `X-Forwarded-For` and `X-Real-IP` with the client IP for rate limiting.
+  - By default, rate limits use the socket IP. Behind a proxy, clients share its limit unless you list the proxy's address in `TRUSTED_PROXIES`. Use the address the server sees, including when running in Docker.
+  - Configure each trusted proxy to overwrite or strip client-supplied forwarding headers. The server uses the last `X-Forwarded-For` address, falling back to `X-Real-IP` when absent and the socket IP if the address is missing or invalid.
   - Set `X-Forwarded-Proto` and preserve the public `Host` (or set `X-Forwarded-Host`) so `robots.txt` and the sitemap use the public URL. Overwrite any forwarded values supplied by clients.
 - Use a strong, random `PASSWORD_SALT`
 - Back up the SQLite database regularly (located at `/app/data/koreader-sync.db`)

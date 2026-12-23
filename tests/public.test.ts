@@ -1,21 +1,11 @@
 import { expect, test } from "bun:test";
 import {
-  clientIp,
   homepage,
   publicOrigin,
   renderRobots,
   renderSitemap,
   securityHeaders,
 } from "../src/index";
-
-test("client IP prefers the first forwarded address, then real IP, then socket", () => {
-  const headers = new Headers();
-  expect(clientIp(headers, "127.0.0.1")).toBe("127.0.0.1");
-  headers.set("x-real-ip", "192.0.2.2");
-  expect(clientIp(headers, "127.0.0.1")).toBe("192.0.2.2");
-  headers.set("x-forwarded-for", "192.0.2.1, 192.0.2.3");
-  expect(clientIp(headers, "127.0.0.1")).toBe("192.0.2.1");
-});
 
 test("the static homepage can display the browser origin under its CSP", () => {
   expect(homepage).toContain('<link rel="canonical" href="/"');

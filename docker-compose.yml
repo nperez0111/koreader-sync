@@ -2,6 +2,8 @@ services:
   koreader-sync:
     build: .
     init: true
+    environment:
+      TRUSTED_PROXIES: "${TRUSTED_PROXIES:-}"
     ports:
       - "3000:3000"
     volumes:

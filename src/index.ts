@@ -1,6 +1,7 @@
 import { Database } from "bun:sqlite";
 import type { BunRequest } from "bun";
 import { mkdirSync } from "node:fs";
+import { isIP } from "node:net";
 import homeStyles from "../public/home.css" with { type: "text" };
 import syncHero from "../public/sync-hero.svg" with { type: "text" };
 
@@ -60,7 +61,7 @@ export function openDatabase(path: string) {
   return db;
 }
 
-// Rate limiting for registration and login
+// Rate limiting for registration and authentication
 
 interface RateLimitEntry {
   count: number;
@@ -79,17 +80,23 @@ export class LoginRateLimiter {
   }
 
   allow(ip: string, now: number): boolean {
+    return this.reserve(ip, now) !== null;
+  }
+
+  // Hold a slot during verification so concurrent checks share the same limit.
+  reserve(ip: string, now: number) {
     this.removeExpiredAttempts(now);
 
     // Each IP's window can expire between cleanup passes.
-    const entry = this.attemptsByIp.get(ip);
+    let entry = this.attemptsByIp.get(ip);
     if (!entry || entry.resetAt <= now) {
-      this.attemptsByIp.set(ip, { count: 1, resetAt: now + windowMs });
-      return true;
+      entry = { count: 0, resetAt: now + windowMs };
+      this.attemptsByIp.set(ip, entry);
     }
 
+    if (entry.count >= maxAttempts) return null;
     entry.count++;
-    return entry.count <= maxAttempts;
+    return () => { entry.count--; };
   }
 
   // Only an incoming request can trigger cleanup, at most once per minute.
@@ -106,12 +113,17 @@ export class LoginRateLimiter {
   }
 }
 
-export function clientIp(headers: Headers, fallback: string) {
-  return (
-    headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-    headers.get("x-real-ip") ||
-    fallback
+export function parseTrustedProxies(value = "") {
+  return new Set(
+    value.split(",").map(ip => ip.trim()).filter(ip => isIP(ip))
   );
+}
+
+export function clientIp(headers: Headers, peer: string, trusted: ReadonlySet<string>) {
+  if (!trusted.has(peer)) return peer;
+  const forwarded = lastForwardedValue(headers, "x-forwarded-for") ||
+    headers.get("x-real-ip");
+  return forwarded && isIP(forwarded) ? forwarded : peer;
 }
 
 // Shared request helpers
@@ -552,26 +564,39 @@ function sitemap(req: Request) {
   return publicPage(renderSitemap(origin), "application/xml; charset=UTF-8");
 }
 
-export function serve(hostname: string, port: number) {
+function openServerDatabase() {
   mkdirSync("data", { recursive: true });
-  const db = openDatabase("data/koreader-sync.db");
-  const limiter = new LoginRateLimiter();
+  return openDatabase("data/koreader-sync.db");
+}
 
-  function limitAttempts(req: Request) {
-    const ip = clientIp(req.headers, server.requestIP(req)?.address ?? "unknown");
-    if (!limiter.allow(ip, Date.now())) {
-      throw new ClientError(429, "Too many requests");
+export function serve(hostname: string, port: number, db = openServerDatabase()) {
+  const trusted = parseTrustedProxies(process.env.TRUSTED_PROXIES);
+  const registrations = new LoginRateLimiter();
+  const failures = new LoginRateLimiter();
+
+  function requestIp(req: Request) {
+    return clientIp(req.headers, server.requestIP(req)?.address ?? "unknown", trusted);
+  }
+
+  async function userId(req: Request) {
+    const release = failures.reserve(requestIp(req), Date.now());
+    if (!release) throw new ClientError(429, "Too many requests");
+    const username = req.headers.get("x-auth-user");
+    const password = req.headers.get("x-auth-key");
+    try {
+      const id = await authenticate(db, username, password, passwordSalt);
+      release();
+      return id;
+    } catch (error) {
+      if (!(error instanceof ClientError && error.status === 401)) release();
+      throw error;
     }
   }
 
-  function userId(req: Request) {
-    const username = req.headers.get("x-auth-user");
-    const password = req.headers.get("x-auth-key");
-    return authenticate(db, username, password, passwordSalt);
-  }
-
   async function register(req: Request) {
-    limitAttempts(req);
+    if (!registrations.allow(requestIp(req), Date.now())) {
+      throw new ClientError(429, "Too many requests");
+    }
 
     const credentials = await readJson<Record<string, unknown>>(req);
     const created = await registerUser(
@@ -589,7 +614,6 @@ export function serve(hostname: string, port: number) {
   }
 
   async function login(req: Request) {
-    limitAttempts(req);
     await userId(req);
 
     return json({ authorized: "OK" });
