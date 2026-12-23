@@ -121,6 +121,34 @@ describe("reading progress", () => {
     ]);
   });
 
+  test("an offline device cannot roll back a book, even from the first page", () => {
+    updateProgress(db, 1, position);
+    const ahead = { ...position, device_id: "device-2", progress: "/body/p[80]", percentage: 0.8 };
+    updateProgress(db, 1, { ...ahead, metadata });
+    db.run("UPDATE progress SET timestamp = 123");
+
+    for (const percentage of [0.79, 0.01, 0]) {
+      updateProgress(db, 1, { ...position, percentage, metadata: { title: "Old" } });
+    }
+    expect(listDocuments(db, 1)).toEqual([{ ...ahead, ...metadata, timestamp: 123 }]);
+  });
+
+  test("a device can catch up at the same percentage and then restart the book", () => {
+    const end = { ...position, progress: "/body/p[99]", percentage: 1 };
+    updateProgress(db, 1, { ...end, device_id: "device-2" });
+    updateProgress(db, 1, end);
+    expect(getProgress(db, 1, position.document)).toMatchObject(end);
+    updateProgress(db, 1, position);
+    expect(getProgress(db, 1, position.document)).toMatchObject(position);
+  });
+
+  test("invalid percentages cannot lock out other devices", () => {
+    for (const percentage of [-1, 1.01, NaN, Infinity]) {
+      expect(() => updateProgress(db, 1, { ...position, percentage })).toThrow("Percentage");
+    }
+    expect(listDocuments(db, 1)).toEqual([]);
+  });
+
   test("readers keep independent positions for the same document", () => {
     updateProgress(db, 1, position);
     expect(getProgress(db, 2, position.document)).toBeNull();

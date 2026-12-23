@@ -220,9 +220,11 @@ export function updateProgress(db: Database, userId: number, update: ProgressUpd
   if (!document || !progress || percentage == null || !device || !device_id) {
     throw new ClientError(400, "Missing required fields");
   }
+  if (!Number.isFinite(percentage) || percentage < 0 || percentage > 1) {
+    throw new ClientError(400, "Percentage must be a number between 0 and 1");
+  }
 
-  // Some clients send only the reading position. Preserve existing metadata
-  // when a later update omits it.
+  // Only the device that saved the current position can rewind the book.
   const saveProgress = db.query(`
     INSERT INTO progress (
       user_id, document, progress, percentage, device, device_id,
@@ -237,6 +239,8 @@ export function updateProgress(db: Database, userId: number, update: ProgressUpd
       title = COALESCE(excluded.title, progress.title),
       authors = COALESCE(excluded.authors, progress.authors),
       timestamp = excluded.timestamp
+    WHERE excluded.percentage >= progress.percentage
+       OR excluded.device_id = progress.device_id
   `);
 
   saveProgress.run(

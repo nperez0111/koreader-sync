@@ -54,6 +54,8 @@ docker compose up -d
 5. Test with "Push progress from this device now"
 6. Enable automatic progress syncing if desired
 
+If a device reconnects with an earlier position, the server keeps the furthest position. Pull progress on that device to catch up. To go back or restart a book, use the device that last saved your position. On another device, pull and push the current position first, then go back and push again.
+
 ## Configuration
 
 All configuration is through environment variables. None are required — defaults work out of the box.
@@ -133,7 +135,9 @@ For production, you should also:
 
 The `metadata` field is optional. KOReader sends it when "Send document metadata" is enabled in KOSync settings (see [koreader/koreader#15306](https://github.com/koreader/koreader/pull/15306)). Previously stored metadata is preserved when omitted.
 
-- **Response**: `200` OK, `401` Unauthorized
+`percentage` must be a number from 0 to 1. A lower percentage from a different `device_id` returns success but leaves the entire saved record unchanged. At equal percentages, the latest push wins.
+
+- **Response**: `200` OK, `400` Invalid update, `401` Unauthorized
 
 ### Get Progress
 
